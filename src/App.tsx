@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Scatter, Legend } from "recharts";
+import { japanDate } from "./japan-date";
+import "./App.css";
+import { tideEvents } from "./tide-events";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot } from "recharts";
 
 interface Station {
   station_code: string;
@@ -59,26 +62,29 @@ function getApiBase(): string {
 export default function App() {
   const [stations, setStations] = useState<Station[] | null>(null);
   const [stationCode, setStationCode] = useState("");
-  const [date, setDate] = useState("");
+  const [date, setDate] = useState(() => japanDate());
+  const [stationError, setStationError] = useState(false);
+  const [stationLoadAttempt, setStationLoadAttempt] = useState(0);
   const [forecast, setForecast] = useState<FishingForecastResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchStations = async () => {
-      const base = getApiBase();
-      const url = `${base}/api/v1/stations`;
       try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`Stations fetch failed: ${res.status}`);
+        const res = await fetch(`${getApiBase()}/api/v1/stations`, { signal: controller.signal });
+        if (!res.ok) throw new Error();
         const data: Station[] = await res.json();
-        setStations(data);
-      } catch (e: any) {
-        setError(`Stations load error: ${e.message}`);
+        if (!Array.isArray(data) || data.length === 0) throw new Error();
+        if (!controller.signal.aborted) setStations(data);
+      } catch {
+        if (!controller.signal.aborted) setStationError(true);
       }
     };
-    fetchStations();
-  }, []);
+    void fetchStations();
+    return () => controller.abort();
+  }, [stationLoadAttempt]);
 
   const fetchForecast = async (st: string, dt: string) => {
     if (!st || !dt) {
@@ -93,13 +99,15 @@ export default function App() {
     try {
       const res = await fetch(url);
       if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(`HTTP ${res.status}: ${text || res.statusText}`);
+        setError(res.status === 404
+          ? "この港・日付のデータが見つかりません。港か日付を変えてください。"
+          : "データを取得できませんでした。時間をおいて、もう一度検索してください。");
+        return;
       }
       const data: FishingForecastResponse = await res.json();
       setForecast(data);
-    } catch (e: any) {
-      setError(e.message);
+    } catch {
+      setError("データを取得できませんでした。通信状況を確認して、もう一度検索してください。");
     } finally {
       setLoading(false);
     }
@@ -114,51 +122,7 @@ export default function App() {
     };
   }) : [];
 
-  const toHourFraction = (time: string) => {
-    const [hStr, mStr = "0"] = time.split(":");
-    const h = Number(hStr);
-    const m = Number(mStr);
-    const hour = Number.isFinite(h) ? Math.min(23, Math.max(0, h)) : 0;
-    const minute = Number.isFinite(m) ? Math.min(59, Math.max(0, m)) : 0;
-    return hour + minute / 60;
-  };
-
-  const interpolateHeight = (hourFraction: number) => {
-    const baseHour = Math.floor(hourFraction);
-    const nextHour = Math.min(23, baseHour + 1);
-    const h0 = forecast?.tide.hourly_cm[baseHour];
-    if (h0 === null || h0 === undefined) return null;
-    if (baseHour === 23) return h0;
-    const h1 = forecast?.tide.hourly_cm[nextHour];
-    if (h1 === null || h1 === undefined) return h0;
-    const ratio = hourFraction - baseHour;
-    return h0 + (h1 - h0) * ratio;
-  };
-
-  const tideEvents = forecast ? [
-    ...forecast.tide.high.map(h => ({ type: "満潮" as const, time: h.time, height: h.height_cm })),
-    ...forecast.tide.low.map(l => ({ type: "干潮" as const, time: l.time, height: l.height_cm })),
-  ].sort((a, b) => {
-    const toMinutes = (t: string) => {
-      const [h, m] = t.split(":").map(Number);
-      return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
-    };
-    return toMinutes(a.time) - toMinutes(b.time);
-  }) : [];
-
-  const lowMarkers = forecast ? forecast.tide.low.map(l => {
-    const x = toHourFraction(l.time);
-    const y = interpolateHeight(x);
-    if (y === null) return null;
-    return { x, height: y };
-  }).filter((m): m is { x: number; height: number } => Boolean(m)) : [];
-
-  const highMarkers = forecast ? forecast.tide.high.map(h => {
-    const x = toHourFraction(h.time);
-    const y = interpolateHeight(x);
-    if (y === null) return null;
-    return { x, height: y };
-  }).filter((m): m is { x: number; height: number } => Boolean(m)) : [];
+  const events = forecast ? tideEvents(forecast.tide) : [];
 
   const currentDay = forecast?.weekly.find(w => w.date === forecast.date);
 
@@ -169,28 +133,27 @@ export default function App() {
     forecast.today.pop.some(p => p.value !== undefined)
   ) : false;
 
-  const hasWeekly = forecast ? forecast.weekly.length > 0 : false;
 
   return (
-    <main style={{ padding: "8px 16px 16px", fontFamily: "sans-serif", maxWidth: 1200 }}>
+    <main className="tide-dashboard">
       <h1>潮汐・天気ダッシュボード</h1>
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          fetchForecast(stationCode, date);
+          if (!loading && stations) void fetchForecast(stationCode, date);
         }}
-        style={{ display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap", marginBottom: 16 }}
+        className="tide-search"
       >
-        <label style={{ display: "grid", gap: 6 }}>
+        <label className="tide-field">
           <span>港選択</span>
           <select
             value={stationCode}
             onChange={(e) => setStationCode(e.target.value)}
-            style={{ padding: 8, width: 200 }}
-            disabled={!stations}
+            required
+            disabled={!stations || loading}
           >
-            <option value="">選択してください</option>
+            <option value="">{stations ? "港を選んでください" : stationError ? "港を取得できませんでした" : "港を読み込み中…"}</option>
             {stations?.map(s => (
               <option key={s.station_code} value={s.station_code}>
                 {s.name}（{s.station_code}）
@@ -199,23 +162,37 @@ export default function App() {
           </select>
         </label>
 
-        <label style={{ display: "grid", gap: 6 }}>
-          <span>日付</span>
+        <label className="tide-field">
+          <span>日付（日本時間）</span>
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            style={{ padding: 8, width: 180 }}
+            required
+            disabled={loading}
           />
         </label>
 
-        <button type="submit" style={{ padding: "10px 14px", cursor: "pointer" }} disabled={loading}>
+        <div className="tide-days">
+          <button type="button" disabled={loading} onClick={() => setDate(japanDate())}>今日</button>
+          <button type="button" disabled={loading} onClick={() => setDate(japanDate(new Date(), 1))}>明日</button>
+        </div>
+        <button className="tide-submit" type="submit" disabled={!stations || !stationCode || !date || loading}>
           {loading ? "検索中..." : "検索"}
         </button>
       </form>
 
-      {error && <p style={{ color: "red" }}>エラー: {error}</p>}
-      {!forecast && !error && loading && <p>読み込み中...</p>}
+      {stationError && (
+        <div>
+          <p role="alert">港の一覧を取得できませんでした。</p>
+          <button type="button" onClick={() => {
+            setStationError(false);
+            setStationLoadAttempt(attempt => attempt + 1);
+          }}>再読み込み</button>
+        </div>
+      )}
+      {error && <p role="alert" className="tide-error">{error}</p>}
+      {loading && <p role="status">潮位と天気を読み込み中…</p>}
 
       {forecast && (
         <>
@@ -231,7 +208,7 @@ export default function App() {
               </tr>
             </thead>
             <tbody>
-              {tideEvents.map((event, idx) => (
+              {events.map((event, idx) => (
                 <tr key={`${event.type}-${event.time}-${idx}`}>
                   <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.type}</td>
                   <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.time}</td>
@@ -248,19 +225,32 @@ export default function App() {
               <XAxis
                 dataKey="x"
                 type="number"
-                domain={[0, 23]}
-                ticks={[0, 6, 12, 18, 23]}
+                domain={[0, 24]}
+                ticks={[0, 6, 12, 18, 24]}
                 tickFormatter={(value) => `${String(Math.round(value)).padStart(2, "0")}:00`}
                 allowDecimals={false}
               />
               <YAxis />
-              <Tooltip />
+              <Tooltip labelFormatter={(hour) => `${String(hour).padStart(2, "0")}:00`} />
               <Line name="潮位" type="monotone" dataKey="height" stroke="#8884d8" dot={false} legendType="line" />
-              <Scatter name="干潮" data={lowMarkers} dataKey="height" fill="#1e88e5"  shape="circle" legendType="circle" />
-              <Scatter name="満潮" data={highMarkers} dataKey="height" fill="#e53935" shape="square" legendType="square" />
-              <Legend />
+              {events.map((event, idx) => {
+                const isHigh = event.type === "満潮";
+                const label = `${event.type} ${event.time}：${event.height} cm`;
+                return (
+                  <ReferenceDot key={`${event.type}-${event.time}-${idx}`} x={event.x} y={event.height}
+                    ifOverflow="extendDomain" shape={({ cx = 0, cy = 0 }) => (
+                      <g aria-label={label} role="img">
+                        <title>{label}</title>
+                        {isHigh
+                          ? <rect x={cx - 4} y={cy - 4} width={8} height={8} fill="#c62828" />
+                          : <circle cx={cx} cy={cy} r={4} fill="#1565c0" />}
+                      </g>
+                    )} />
+                );
+              })}
             </LineChart>
           </ResponsiveContainer>
+          <p className="tide-chart-key">線：毎時潮位 ／ ■ 満潮 ／ ● 干潮</p>
 
           <h3>天気予報</h3>
           {hasToday ? (
@@ -271,7 +261,7 @@ export default function App() {
               <p>波: {forecast.today.wave_text || "不明"}</p>
               <p>降水確率: {forecast.today.pop.map(p => `${p.time}: ${p.value !== undefined ? `${p.value}%` : "不明"}`).join(", ")}</p>
             </div>
-          ) : hasWeekly ? (
+          ) : currentDay ? (
             <div>
               <h4>週間予報</h4>
               {currentDay && (
