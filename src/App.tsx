@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { japanDate } from "./japan-date";
 import "./App.css";
 import { tideEvents } from "./tide-events";
+import { formatPrecipitation, formatTemperature, hasDailyForecast } from "./weather-display";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot } from "recharts";
 
 interface Station {
@@ -10,7 +11,7 @@ interface Station {
   office_code: string;
   area_code: string;
   area_name?: string;
-  forecast_area_code?: string;
+  forecast_area_code?: string | null;
 }
 
 interface FishingForecastResponse {
@@ -24,32 +25,32 @@ interface FishingForecastResponse {
   };
   today: {
     weather: {
-      code?: string;
-      text_ja?: string;
-      icon?: string;
+      code?: string | null;
+      text_ja?: string | null;
+      icon?: string | null;
     };
-    wind_text?: string;
-    wave_text?: string;
-    pop: { time: string; value?: number }[];
+    wind_text?: string | null;
+    wave_text?: string | null;
+    pop: { time: string; value?: number | null }[];
   };
   weekly: {
     date: string;
     weather: {
-      code?: string;
-      text_ja?: string;
-      icon?: string;
+      code?: string | null;
+      text_ja?: string | null;
+      icon?: string | null;
     };
-    pop?: number;
-    temp_min?: number;
-    temp_max?: number;
-    reliability?: string;
+    pop?: number | null;
+    temp_min?: number | null;
+    temp_max?: number | null;
+    reliability?: string | null;
   }[];
   meta: {
     forecast_source: string;
     forecast_report_datetime?: string;
     weekly_temp_area?: { name: string; code: string };
-    used_area_code?: string;
-    used_pop_area_code?: string;
+    used_area_code?: string | null;
+    used_pop_area_code?: string | null;
   };
 }
 
@@ -126,13 +127,7 @@ export default function App() {
 
   const currentDay = forecast?.weekly.find(w => w.date === forecast.date);
 
-  const hasToday = forecast ? (
-    forecast.today.weather.code ||
-    forecast.today.wind_text ||
-    forecast.today.wave_text ||
-    forecast.today.pop.some(p => p.value !== undefined)
-  ) : false;
-
+  const hasToday = forecast ? hasDailyForecast(forecast.today) : false;
 
   return (
     <main className="tide-dashboard">
@@ -259,7 +254,7 @@ export default function App() {
               <p>天気: {forecast.today.weather.text_ja || "不明"}</p>
               <p>風向・風速: {forecast.today.wind_text || "不明"}</p>
               <p>波: {forecast.today.wave_text || "不明"}</p>
-              <p>降水確率: {forecast.today.pop.map(p => `${p.time}: ${p.value !== undefined ? `${p.value}%` : "不明"}`).join(", ")}</p>
+              <p>降水確率: {forecast.today.pop.map(p => `${p.time}: ${formatPrecipitation(p.value)}`).join(", ")}</p>
             </div>
           ) : currentDay ? (
             <div>
@@ -267,8 +262,8 @@ export default function App() {
               {currentDay && (
                 <>
                   <p>天気: {currentDay.weather.text_ja || "不明"}</p>
-                  <p>降水確率: {currentDay.pop !== undefined ? `${currentDay.pop}%` : "不明"}</p>
-                  <p>気温: {currentDay.temp_min !== undefined && currentDay.temp_max !== undefined ? `${currentDay.temp_min}℃ / ${currentDay.temp_max}℃` : "不明"}</p>
+                  <p>降水確率: {formatPrecipitation(currentDay.pop)}</p>
+                  <p>気温: {formatTemperature(currentDay.temp_min, currentDay.temp_max)}</p>
                 </>
               )}
             </div>
