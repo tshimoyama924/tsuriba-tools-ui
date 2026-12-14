@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Scatter, Legend } from "recharts";
+import { japanDate } from "./japan-date";
+import "./App.css";
+import { loadTideResults, sharedTideDomain } from "./tide-comparison";
+import { tideEvents } from "./tide-events";
+import { formatPrecipitation, formatTemperature, hasDailyForecast } from "./weather-display";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot } from "recharts";
 
 interface Station {
   station_code: string;
@@ -7,7 +12,7 @@ interface Station {
   office_code: string;
   area_code: string;
   area_name?: string;
-  forecast_area_code?: string;
+  forecast_area_code?: string | null;
 }
 
 interface FishingForecastResponse {
@@ -21,32 +26,32 @@ interface FishingForecastResponse {
   };
   today: {
     weather: {
-      code?: string;
-      text_ja?: string;
-      icon?: string;
+      code?: string | null;
+      text_ja?: string | null;
+      icon?: string | null;
     };
-    wind_text?: string;
-    wave_text?: string;
-    pop: { time: string; value?: number }[];
+    wind_text?: string | null;
+    wave_text?: string | null;
+    pop: { time: string; value?: number | null }[];
   };
   weekly: {
     date: string;
     weather: {
-      code?: string;
-      text_ja?: string;
-      icon?: string;
+      code?: string | null;
+      text_ja?: string | null;
+      icon?: string | null;
     };
-    pop?: number;
-    temp_min?: number;
-    temp_max?: number;
-    reliability?: string;
+    pop?: number | null;
+    temp_min?: number | null;
+    temp_max?: number | null;
+    reliability?: string | null;
   }[];
   meta: {
     forecast_source: string;
     forecast_report_datetime?: string;
     weekly_temp_area?: { name: string; code: string };
-    used_area_code?: string;
-    used_pop_area_code?: string;
+    used_area_code?: string | null;
+    used_pop_area_code?: string | null;
   };
 }
 
@@ -56,141 +61,169 @@ function getApiBase(): string {
   return (env || "https://api.tsuriba-guide.com").replace(/\/+$/, "");
 }
 
-export default function App() {
-  const [stations, setStations] = useState<Station[] | null>(null);
-  const [stationCode, setStationCode] = useState("");
-  const [date, setDate] = useState("");
-  const [forecast, setForecast] = useState<FishingForecastResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    const fetchStations = async () => {
-      const base = getApiBase();
-      const url = `${base}/api/v1/stations`;
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`Stations fetch failed: ${res.status}`);
-        const data: Station[] = await res.json();
-        setStations(data);
-      } catch (e: any) {
-        setError(`Stations load error: ${e.message}`);
-      }
-    };
-    fetchStations();
-  }, []);
-
-  const fetchForecast = async (st: string, dt: string) => {
-    if (!st || !dt) {
-      setError("港と日付を選択してください");
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    setForecast(null);
-    const base = getApiBase();
-    const url = `${base}/api/v1/fishing-forecast?station_code=${encodeURIComponent(st)}&date=${encodeURIComponent(dt)}`;
-    try {
-      const res = await fetch(url);
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(`HTTP ${res.status}: ${text || res.statusText}`);
-      }
-      const data: FishingForecastResponse = await res.json();
-      setForecast(data);
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const chartData = forecast ? Array.from({ length: 24 }, (_, h) => {
+function ForecastDetails({ forecast, domain }: { forecast: FishingForecastResponse; domain?: [number, number] }) {
+  const chartData = Array.from({ length: 24 }, (_, h) => {
     const height = forecast.tide.hourly_cm[h];
     return {
       x: h,
       label: `${String(h).padStart(2, "0")}:00`,
       height: height !== null ? height : undefined,
     };
-  }) : [];
+  });
 
-  const toHourFraction = (time: string) => {
-    const [hStr, mStr = "0"] = time.split(":");
-    const h = Number(hStr);
-    const m = Number(mStr);
-    const hour = Number.isFinite(h) ? Math.min(23, Math.max(0, h)) : 0;
-    const minute = Number.isFinite(m) ? Math.min(59, Math.max(0, m)) : 0;
-    return hour + minute / 60;
-  };
+  const events = tideEvents(forecast.tide);
 
-  const interpolateHeight = (hourFraction: number) => {
-    const baseHour = Math.floor(hourFraction);
-    const nextHour = Math.min(23, baseHour + 1);
-    const h0 = forecast?.tide.hourly_cm[baseHour];
-    if (h0 === null || h0 === undefined) return null;
-    if (baseHour === 23) return h0;
-    const h1 = forecast?.tide.hourly_cm[nextHour];
-    if (h1 === null || h1 === undefined) return h0;
-    const ratio = hourFraction - baseHour;
-    return h0 + (h1 - h0) * ratio;
-  };
+  const currentDay = forecast.weekly.find(w => w.date === forecast.date);
 
-  const tideEvents = forecast ? [
-    ...forecast.tide.high.map(h => ({ type: "満潮" as const, time: h.time, height: h.height_cm })),
-    ...forecast.tide.low.map(l => ({ type: "干潮" as const, time: l.time, height: l.height_cm })),
-  ].sort((a, b) => {
-    const toMinutes = (t: string) => {
-      const [h, m] = t.split(":").map(Number);
-      return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+  const hasToday = hasDailyForecast(forecast.today);
+  return (
+    <section className="tide-result-card" aria-label={forecast.station.name}>
+      <h3>{forecast.station.name}（{forecast.station.station_code}）</h3>
+    <h4>満潮・干潮</h4>
+    <table style={{ borderCollapse: "collapse", width: "100%", marginBottom: 24 }}>
+      <thead>
+        <tr>
+          <th scope="col" style={{ border: "1px solid #ccc", padding: 8 }}>種別</th>
+          <th scope="col" style={{ border: "1px solid #ccc", padding: 8 }}>時刻</th>
+          <th scope="col" style={{ border: "1px solid #ccc", padding: 8 }}>潮位(cm)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {events.map((event, idx) => (
+          <tr key={`${event.type}-${event.time}-${idx}`}>
+            <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.type}</td>
+            <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.time}</td>
+            <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.height}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+
+    <h4>潮汐グラフ</h4>
+    <ResponsiveContainer width="100%" height={300}>
+      <LineChart data={chartData}>
+        <CartesianGrid strokeDasharray="3 3" />
+        <XAxis
+          dataKey="x"
+          type="number"
+          domain={[0, 24]}
+          ticks={[0, 6, 12, 18, 24]}
+          tickFormatter={(value) => `${String(Math.round(value)).padStart(2, "0")}:00`}
+          allowDecimals={false}
+        />
+        <YAxis domain={domain ?? ["auto", "auto"]} width={40} allowDataOverflow={domain !== undefined} />
+        <Tooltip labelFormatter={(hour) => `${String(hour).padStart(2, "0")}:00`} />
+        <Line name="潮位" type="monotone" dataKey="height" stroke="#8884d8" dot={false} legendType="line" />
+        {events.map((event, idx) => {
+          const isHigh = event.type === "満潮";
+          const label = `${event.type} ${event.time}：${event.height} cm`;
+          return (
+            <ReferenceDot key={`${event.type}-${event.time}-${idx}`} x={event.x} y={event.height}
+              ifOverflow="extendDomain" shape={({ cx = 0, cy = 0 }) => (
+                <g aria-label={label} role="img">
+                  <title>{label}</title>
+                  {isHigh
+                    ? <rect x={cx - 4} y={cy - 4} width={8} height={8} fill="#c62828" />
+                    : <circle cx={cx} cy={cy} r={4} fill="#1565c0" />}
+                </g>
+              )} />
+          );
+        })}
+      </LineChart>
+    </ResponsiveContainer>
+    <p className="tide-chart-key">線：毎時潮位 ／ ■ 満潮 ／ ● 干潮</p>
+
+    <h4>天気予報</h4>
+    {hasToday ? (
+      <div>
+        <h5>当日予報</h5>
+        <p>天気: {forecast.today.weather.text_ja || "不明"}</p>
+        <p>風向・風速: {forecast.today.wind_text || "不明"}</p>
+        <p>波: {forecast.today.wave_text || "不明"}</p>
+        <p>降水確率: {forecast.today.pop.map(p => `${p.time}: ${formatPrecipitation(p.value)}`).join(", ") || "不明"}</p>
+      </div>
+    ) : currentDay ? (
+      <div>
+        <h5>週間予報</h5>
+        {currentDay && (
+          <>
+            <p>天気: {currentDay.weather.text_ja || "不明"}</p>
+            <p>降水確率: {formatPrecipitation(currentDay.pop)}</p>
+            <p>気温: {formatTemperature(currentDay.temp_min, currentDay.temp_max)}</p>
+          </>
+        )}
+      </div>
+    ) : (
+      <p>該当日の予報はありません</p>
+    )}
+    </section>
+  );
+}
+
+export default function App() {
+  const [stations, setStations] = useState<Station[] | null>(null);
+  const [stationCode, setStationCode] = useState("");
+  const [comparisonCode, setComparisonCode] = useState("");
+  const [date, setDate] = useState(() => japanDate());
+  const [stationError, setStationError] = useState(false);
+  const [stationLoadAttempt, setStationLoadAttempt] = useState(0);
+  const [search, setSearch] = useState<Awaited<ReturnType<typeof loadTideResults<FishingForecastResponse>>> | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const fetchStations = async () => {
+      try {
+        const res = await fetch(`${getApiBase()}/api/v1/stations`, { signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const data: Station[] = await res.json();
+        if (!Array.isArray(data) || data.length === 0) throw new Error();
+        if (!controller.signal.aborted) setStations(data);
+      } catch {
+        if (!controller.signal.aborted) setStationError(true);
+      }
     };
-    return toMinutes(a.time) - toMinutes(b.time);
-  }) : [];
+    void fetchStations();
+    return () => controller.abort();
+  }, [stationLoadAttempt]);
 
-  const lowMarkers = forecast ? forecast.tide.low.map(l => {
-    const x = toHourFraction(l.time);
-    const y = interpolateHeight(x);
-    if (y === null) return null;
-    return { x, height: y };
-  }).filter((m): m is { x: number; height: number } => Boolean(m)) : [];
+  async function searchForecast() {
+    if (!stations || !stationCode || !date || loading) return;
+    setLoading(true);
+    setSearch(null);
+    try {
+      setSearch(await loadTideResults<FishingForecastResponse>(getApiBase(), date, stationCode, comparisonCode));
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  const highMarkers = forecast ? forecast.tide.high.map(h => {
-    const x = toHourFraction(h.time);
-    const y = interpolateHeight(x);
-    if (y === null) return null;
-    return { x, height: y };
-  }).filter((m): m is { x: number; height: number } => Boolean(m)) : [];
-
-  const currentDay = forecast?.weekly.find(w => w.date === forecast.date);
-
-  const hasToday = forecast ? (
-    forecast.today.weather.code ||
-    forecast.today.wind_text ||
-    forecast.today.wave_text ||
-    forecast.today.pop.some(p => p.value !== undefined)
-  ) : false;
-
-  const hasWeekly = forecast ? forecast.weekly.length > 0 : false;
+  const validTides = search?.stations.flatMap(result => result.data ? [result.data.tide] : []) ?? [];
+  const domain = validTides.length === 2 ? sharedTideDomain(validTides) : undefined;
 
   return (
-    <main style={{ padding: "8px 16px 16px", fontFamily: "sans-serif", maxWidth: 1200 }}>
+    <main className="tide-dashboard">
       <h1>潮汐・天気ダッシュボード</h1>
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          fetchForecast(stationCode, date);
+          void searchForecast();
         }}
-        style={{ display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap", marginBottom: 16 }}
+        className="tide-search"
       >
-        <label style={{ display: "grid", gap: 6 }}>
-          <span>港選択</span>
+        <label className="tide-field">
+          <span>地点1（必須）</span>
           <select
             value={stationCode}
-            onChange={(e) => setStationCode(e.target.value)}
-            style={{ padding: 8, width: 200 }}
-            disabled={!stations}
+            onChange={(e) => {
+              setStationCode(e.target.value);
+              if (e.target.value === comparisonCode) setComparisonCode("");
+            }}
+            required
+            disabled={!stations || loading}
           >
-            <option value="">選択してください</option>
+            <option value="">{stations ? "港を選んでください" : stationError ? "港を取得できませんでした" : "港を読み込み中…"}</option>
             {stations?.map(s => (
               <option key={s.station_code} value={s.station_code}>
                 {s.name}（{s.station_code}）
@@ -199,93 +232,81 @@ export default function App() {
           </select>
         </label>
 
-        <label style={{ display: "grid", gap: 6 }}>
-          <span>日付</span>
+        <label className="tide-field">
+          <span>地点2（比較する場合）</span>
+          <select value={comparisonCode} onChange={(e) => setComparisonCode(e.target.value)} disabled={!stations || loading}>
+            <option value="">比較しない</option>
+            {stations?.filter(s => s.station_code !== stationCode).map(s => (
+              <option key={s.station_code} value={s.station_code}>{s.name}（{s.station_code}）</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="tide-field">
+          <span>日付（日本時間）</span>
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            style={{ padding: 8, width: 180 }}
+            required
+            disabled={loading}
           />
         </label>
 
-        <button type="submit" style={{ padding: "10px 14px", cursor: "pointer" }} disabled={loading}>
-          {loading ? "検索中..." : "検索"}
+        <div className="tide-days">
+          <button type="button" disabled={loading} onClick={() => setDate(japanDate())}>今日</button>
+          <button type="button" disabled={loading} onClick={() => setDate(japanDate(new Date(), 1))}>明日</button>
+        </div>
+        <button className="tide-submit" type="submit" disabled={!stations || !stationCode || !date || loading}>
+          {loading ? "検索中..." : comparisonCode ? "2地点を比較" : "検索"}
         </button>
       </form>
 
-      {error && <p style={{ color: "red" }}>エラー: {error}</p>}
-      {!forecast && !error && loading && <p>読み込み中...</p>}
+      {stationError && (
+        <div>
+          <p role="alert">港の一覧を取得できませんでした。</p>
+          <button type="button" onClick={() => {
+            setStationError(false);
+            setStationLoadAttempt(attempt => attempt + 1);
+          }}>再読み込み</button>
+        </div>
+      )}
+      {loading && <p role="status">潮位と天気を読み込み中…</p>}
 
-      {forecast && (
-        <>
-          <h2>検索結果: {forecast.station.name} ({forecast.date})</h2>
-
-          <h3>満潮・干潮</h3>
-          <table style={{ borderCollapse: "collapse", width: "100%", marginBottom: 24 }}>
-            <thead>
-              <tr>
-                <th style={{ border: "1px solid #ccc", padding: 8 }}>種別</th>
-                <th style={{ border: "1px solid #ccc", padding: 8 }}>時刻</th>
-                <th style={{ border: "1px solid #ccc", padding: 8 }}>潮位(cm)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tideEvents.map((event, idx) => (
-                <tr key={`${event.type}-${event.time}-${idx}`}>
-                  <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.type}</td>
-                  <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.time}</td>
-                  <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.height}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <h3>潮汐グラフ</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis
-                dataKey="x"
-                type="number"
-                domain={[0, 23]}
-                ticks={[0, 6, 12, 18, 23]}
-                tickFormatter={(value) => `${String(Math.round(value)).padStart(2, "0")}:00`}
-                allowDecimals={false}
-              />
-              <YAxis />
-              <Tooltip />
-              <Line name="潮位" type="monotone" dataKey="height" stroke="#8884d8" dot={false} legendType="line" />
-              <Scatter name="干潮" data={lowMarkers} dataKey="height" fill="#1e88e5"  shape="circle" legendType="circle" />
-              <Scatter name="満潮" data={highMarkers} dataKey="height" fill="#e53935" shape="square" legendType="square" />
-              <Legend />
-            </LineChart>
-          </ResponsiveContainer>
-
-          <h3>天気予報</h3>
-          {hasToday ? (
-            <div>
-              <h4>当日予報</h4>
-              <p>天気: {forecast.today.weather.text_ja || "不明"}</p>
-              <p>風向・風速: {forecast.today.wind_text || "不明"}</p>
-              <p>波: {forecast.today.wave_text || "不明"}</p>
-              <p>降水確率: {forecast.today.pop.map(p => `${p.time}: ${p.value !== undefined ? `${p.value}%` : "不明"}`).join(", ")}</p>
+      {search && (
+        <section aria-labelledby="tide-results-heading">
+          <h2 id="tide-results-heading">{search.stations.length === 2 ? "2地点の潮汐比較" : "検索結果"}：{search.date}</h2>
+          {domain && <p className="tide-chart-key">グラフの時間軸・縦軸の目盛りをそろえています。潮位は各観測地点の基準による予測値です。</p>}
+          {search.stations.length === 2 && (
+            <div className="tide-compare-summary" aria-label="満潮・干潮の見比べ">
+              {search.stations.map(result => {
+                const name = stations?.find(s => s.station_code === result.code)?.name ?? result.code;
+                const events = result.data ? tideEvents(result.data.tide) : [];
+                return (
+                  <div key={result.code}>
+                    <strong>{name}</strong>
+                    {result.data ? (
+                      <>
+                        <p>満潮：{events.filter(e => e.type === "満潮").map(e => e.time).join("・") || "記録なし"}</p>
+                        <p>干潮：{events.filter(e => e.type === "干潮").map(e => e.time).join("・") || "記録なし"}</p>
+                      </>
+                    ) : <p>データなし</p>}
+                  </div>
+                );
+              })}
             </div>
-          ) : hasWeekly ? (
-            <div>
-              <h4>週間予報</h4>
-              {currentDay && (
-                <>
-                  <p>天気: {currentDay.weather.text_ja || "不明"}</p>
-                  <p>降水確率: {currentDay.pop !== undefined ? `${currentDay.pop}%` : "不明"}</p>
-                  <p>気温: {currentDay.temp_min !== undefined && currentDay.temp_max !== undefined ? `${currentDay.temp_min}℃ / ${currentDay.temp_max}℃` : "不明"}</p>
-                </>
-              )}
-            </div>
-          ) : (
-            <p>該当日の予報はありません</p>
           )}
-        </>
+          <div className={search.stations.length === 2 ? "tide-results tide-results-compare" : "tide-results"}>
+            {search.stations.map(result => result.data ? (
+              <ForecastDetails key={result.code} forecast={result.data} domain={domain} />
+            ) : (
+              <section className="tide-result-card" key={result.code}>
+                <h3>{stations?.find(s => s.station_code === result.code)?.name ?? result.code}</h3>
+                <p className="tide-error" role="alert">{result.error}</p>
+              </section>
+            ))}
+          </div>
+        </section>
       )}
     </main>
   );

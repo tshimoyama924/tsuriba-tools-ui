@@ -5,7 +5,7 @@
 ## 機能
 
 - 港選択: `/api/v1/stations` から取得した港リストから選択
-- 日付選択: HTML date input で日付を指定
+- 日付選択: 日本時間の今日が初期値。「今日」「明日」または日付欄で指定
 - 検索: `/api/v1/fishing-forecast` を使用してデータを取得
 - 表示:
   - 潮汐データ表 (時刻 / 潮位(cm)、高潮・低潮強調)
@@ -23,7 +23,7 @@
 
 1. 依存関係をインストール:
    ```bash
-   npm install
+   npm ci
    ```
 
 2. 開発サーバーを起動:
@@ -31,16 +31,18 @@
    npm run dev
    ```
 
+   地点1だけを選ぶと通常検索、地点2も選ぶと同じ日本時間の日付で2地点を比較できます。比較は既存APIに地点ごとに問い合わせ、一方で失敗しても取得できた地点を表示します。
+
    Vite proxy が `/api` を `https://api.tsuriba-guide.com` に転送します。
 
 ## Cloudflare Pages デプロイ
 
-1. ビルド:
-   ```bash
-   npm run build
-   ```
+構築時の設定は GitHub 連携、React (Vite)、ビルド `npm run build`、出力 `dist/`、本番ブランチ `main`。
+本番設定が変わっていないことを反映時に確認する。PRは作業ブランチから作り、オーナーの承認前に `main` にマージしない。
 
-2. `dist/` フォルダを Cloudflare Pages にアップロード。
+- 反映前: 前回の正常なデプロイを Cloudflare Pages の Deployments で特定する。
+- 反映後: [WordPressの埋め込み](https://tsuriba-guide.com/tools/tide-dashboard/)で港の選択、日付、満干潮とグラフ、天気、当日データがない場合の表示を確認する。
+- 不具合時: Pages の Deployments から既知の正常な本番デプロイに [切り戻す](https://developers.cloudflare.com/pages/configuration/rollbacks/)。原因となったコミットも確認し、別PRで修正する。Azure APIやBlobデータの切り戻しとは別作業。
 
 ### 環境変数
 
@@ -56,3 +58,13 @@ Cloudflare Pages のダッシュボードで `VITE_API_BASE` を設定:
 - Vite
 - Recharts (グラフ表示)
 - Fetch API
+
+## テスト
+
+Node.js 24 を使い、`npm run build`、`npm run lint`、`node --test tests/*.test.mjs` を実行する。
+日付の日本時間境界、満干潮の正確な高さ・分単位の時刻、届いたイベントの件数、天気予報の欠損値と降水確率0%をテストする。
+
+## 既知の課題と次の改修
+
+- 潮位は観測値ではなく予測値。年次データの投入はAzure側の運用で、フロントのデプロイでは追加されない。
+- WordPressの埋め込みを実機で確認し、次に記事から参照観測地点を選択済みで開く導線を検討する。
