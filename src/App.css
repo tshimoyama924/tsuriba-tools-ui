@@ -80,3 +80,46 @@
     flex: 1;
   }
 }
+
+.tide-results-compare {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.tide-result-card {
+  min-width: 0;
+}
+
+.tide-results-compare .tide-result-card {
+  padding: 0.75rem;
+  border: 1px solid #a9bfd2;
+  border-radius: 0.6rem;
+}
+
+.tide-result-card h3 {
+  margin-top: 0.25rem;
+}
+
+.tide-compare-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.tide-compare-summary > div {
+  overflow-wrap: anywhere;
+  padding: 0.55rem;
+  border-radius: 0.5rem;
+  background: #edf4fb;
+}
+
+.tide-compare-summary p {
+  margin: 0.3rem 0;
+}
+
+@media (min-width: 720px) {
+  .tide-results-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

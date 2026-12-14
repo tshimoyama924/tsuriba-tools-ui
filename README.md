@@ -31,6 +31,8 @@
    npm run dev
    ```
 
+   地点1だけを選ぶと通常検索、地点2も選ぶと同じ日本時間の日付で2地点を比較できます。比較は既存APIに地点ごとに問い合わせ、一方で失敗しても取得できた地点を表示します。
+
    Vite proxy が `/api` を `https://api.tsuriba-guide.com` に転送します。
 
 ## Cloudflare Pages デプロイ
