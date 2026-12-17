@@ -3,7 +3,8 @@ import { japanDate } from "./japan-date";
 import "./App.css";
 import { loadTideResults, sharedTideDomain } from "./tide-comparison";
 import { tideEvents } from "./tide-events";
-import { formatPrecipitation, formatTemperature, hasDailyForecast } from "./weather-display";
+import { describeTemperature, formatPrecipitation, hasDailyForecast } from "./weather-display";
+import type { TemperatureForecast } from "./weather-display";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot } from "recharts";
 
 interface Station {
@@ -18,6 +19,7 @@ interface Station {
 interface FishingForecastResponse {
   station: Station;
   date: string;
+  temperature?: TemperatureForecast | null;
   tide: {
     hourly_cm: (number | null)[];
     high: { time: string; height_cm: number }[];
@@ -76,6 +78,7 @@ function ForecastDetails({ forecast, domain }: { forecast: FishingForecastRespon
   const currentDay = forecast.weekly.find(w => w.date === forecast.date);
 
   const hasToday = hasDailyForecast(forecast.today);
+  const temperature = describeTemperature(forecast.temperature, currentDay, forecast.meta.weekly_temp_area);
   return (
     <section className="tide-result-card" aria-label={forecast.station.name}>
       <h3>{forecast.station.name}（{forecast.station.station_code}）</h3>
@@ -149,13 +152,14 @@ function ForecastDetails({ forecast, domain }: { forecast: FishingForecastRespon
           <>
             <p>天気: {currentDay.weather.text_ja || "不明"}</p>
             <p>降水確率: {formatPrecipitation(currentDay.pop)}</p>
-            <p>気温: {formatTemperature(currentDay.temp_min, currentDay.temp_max)}</p>
           </>
         )}
       </div>
     ) : (
       <p>該当日の予報はありません</p>
     )}
+    <p>気温: {temperature.value}{temperature.point && <>（予報地点：{temperature.point}）</>}</p>
+    {temperature.point && <p className="tide-chart-key">出典：<a href="https://www.jma.go.jp/bosai/forecast/">気象庁の天気予報</a>（釣り場での実測値ではありません）</p>}
     </section>
   );
 }
