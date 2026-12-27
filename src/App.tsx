@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { japanDate } from "./japan-date";
+import { tideCycleForDate } from "./tide-cycle";
 import "./App.css";
 import { loadTideResults, sharedTideDomain } from "./tide-comparison";
 import { tideEvents } from "./tide-events";
@@ -265,6 +266,16 @@ export default function App() {
           {loading ? "検索中..." : comparisonCode ? "2地点を比較" : "検索"}
         </button>
       </form>
+      <div className="tide-cycle-info">
+        <p className="tide-cycle-selected" aria-live="polite">
+          選択日の潮回り（目安）：<strong>{tideCycleForDate(date) ?? "未対応"}</strong>
+        </p>
+        <p className="tide-cycle-caption">
+          旧暦の日付による目安です（2026〜2027年）。地点ごとの実際の潮位差・釣果を示すものではありません。
+          出典：<a href="https://eco.mtk.nao.ac.jp/koyomi/yoko/">国立天文台の暦要項</a>・
+          <a href="https://www.kaiho.mlit.go.jp/07kanku/senzaki/03_oyakudachi/pdf/guidebook2026.pdf">海上保安庁の潮の説明</a>
+        </p>
+      </div>
 
       {stationError && (
         <div>
@@ -280,6 +291,7 @@ export default function App() {
       {search && (
         <section aria-labelledby="tide-results-heading">
           <h2 id="tide-results-heading">{search.stations.length === 2 ? "2地点の潮汐比較" : "検索結果"}：{search.date}</h2>
+          <p className="tide-cycle-result">検索日の潮回り（目安）：<strong>{tideCycleForDate(search.date) ?? "未対応"}</strong></p>
           {domain && <p className="tide-chart-key">グラフの時間軸・縦軸の目盛りをそろえています。潮位は各観測地点の基準による予測値です。</p>}
           {search.stations.length === 2 && (
             <div className="tide-compare-summary" aria-label="満潮・干潮の見比べ">
