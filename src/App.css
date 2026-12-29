@@ -152,3 +152,68 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+/* Approved visual hierarchy: search, summary, detailed station cards. */
+.tide-dashboard { background: #edf5f8; color: #18374b; border-radius: 12px; }
+.tide-dashboard *, .tide-dashboard *::before, .tide-dashboard *::after { box-sizing: border-box; }
+.tide-hero { margin: 0 0 1.25rem; }
+.tide-dashboard .tide-hero h1 { margin: 0; color: #153e59; }
+.tide-hero p, .tide-station-caption { margin: .2rem 0; color: #506777; font-size: .875rem; }
+.tide-search {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .95fr) minmax(0, .85fr);
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #d3e4ed;
+  border-radius: 16px;
+  gap: .75rem;
+}
+.tide-search-title { grid-column: 1 / -1; margin: 0; font-size: .95rem; color: #244f67; }
+.tide-search .tide-field { max-width: none; }
+.tide-field span { font-size: .82rem; }
+.tide-search .tide-field :is(select, input) { border-color: #aec4d0; border-radius: 9px; }
+.tide-search .tide-days { margin-top: .35rem; min-width: 0; }
+.tide-search .tide-days button { flex: 1; min-width: 0; padding-inline: .35rem; }
+.tide-search .tide-submit { width: 100%; background: #176b91; border-color: #176b91; font-weight: 700; }
+.tide-search .tide-date-field { min-width: 0; }
+.tide-results-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: 1.25rem; }
+.tide-results-heading span { background: #dcecf5; border-radius: 2em; padding: .25rem .65rem; font-size: .8rem; color: #244f67; }
+.tide-cycle-result { margin-bottom: .65rem; }
+.tide-dashboard .tide-result-card, .tide-compare-summary > div {
+  background: #fff; padding: 1rem; border: 1px solid #d3e4ed; border-radius: 16px; overflow-wrap: anywhere;
+}
+.tide-result-card h3 { margin: 0; font-size: 1.35rem; color: #153e59; }
+.tide-result-card h4 { color: #214d66; margin: 1rem 0 .5rem; font-size: 1rem; }
+.tide-compare-summary > div { padding: .75rem; border-radius: 12px; }
+.tide-compare-summary p { font-size: .8rem; line-height: 1.6; }
+.tide-summary-high { color: #155a80; }
+.tide-summary-low { color: #8c481c; }
+.tide-event-grid, .tide-weather-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.tide-event-grid section, .tide-weather-grid > div { min-width: 0; border-radius: 10px; padding: .65rem; }
+.tide-event-high { background: #e9f4fa; }
+.tide-event-low { background: #fff1e1; }
+.tide-event-grid h5 { margin: 0 0 .3rem; font-size: .85rem; color: #155a80; }
+.tide-event-low h5 { color: #8c481c; }
+.tide-event { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .4rem; justify-content: space-between; padding: .2rem 0; }
+.tide-event strong { font-size: 1.18rem; font-variant-numeric: tabular-nums; }
+.tide-event span, .tide-chart-key { font-size: .82rem; color: #44596a; }
+.tide-weather-grid > div { background: #f1f6f8; }
+.tide-weather-grid .tide-weather-wide { grid-column: 1/-1; }
+.tide-weather-grid span { display: block; color: #456476; font-size: .82rem; }
+.tide-temperature strong { font-size: 1.2rem; }
+.tide-precipitation { font-size: .85rem; overflow-wrap: anywhere; }
+.tide-chart-key { margin: .4rem 0; }
+.tide-result-card .recharts-wrapper { font-size: .75rem; }
+@media (max-width: 719px) {
+  .tide-search { grid-template-columns: repeat(2,minmax(0,1fr)); padding: .85rem; }
+  .tide-search .tide-date-field { grid-column: 1/-1; grid-row: auto; }
+  .tide-search .tide-submit { grid-column: 1/-1; }
+  .tide-dashboard .tide-result-card { padding: .85rem; }
+  .tide-compare-summary { gap: .45rem; }
+  .tide-compare-summary > div { padding: .55rem; }
+}
+@media (max-width: 390px) {
+  .tide-event-grid section { padding: .45rem; }
+  .tide-event strong { font-size: 1.06rem; }
+  .tide-search { gap: .55rem; }
+}

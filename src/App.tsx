@@ -6,7 +6,7 @@ import { loadTideResults, sharedTideDomain } from "./tide-comparison";
 import { tideEvents } from "./tide-events";
 import { describeTemperature, formatPrecipitation, hasDailyForecast } from "./weather-display";
 import type { TemperatureForecast } from "./weather-display";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot } from "recharts";
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot } from "recharts";
 
 interface Station {
   station_code: string;
@@ -64,7 +64,7 @@ function getApiBase(): string {
   return (env || "https://api.tsuriba-guide.com").replace(/\/+$/, "");
 }
 
-function ForecastDetails({ forecast, domain }: { forecast: FishingForecastResponse; domain?: [number, number] }) {
+export function ForecastDetails({ forecast, domain }: { forecast: FishingForecastResponse; domain?: [number, number] }) {
   const chartData = Array.from({ length: 24 }, (_, h) => {
     const height = forecast.tide.hourly_cm[h];
     return {
@@ -83,30 +83,28 @@ function ForecastDetails({ forecast, domain }: { forecast: FishingForecastRespon
   return (
     <section className="tide-result-card" aria-label={forecast.station.name}>
       <h3>{forecast.station.name}（{forecast.station.station_code}）</h3>
-    <h4>満潮・干潮</h4>
-    <table style={{ borderCollapse: "collapse", width: "100%", marginBottom: 24 }}>
-      <thead>
-        <tr>
-          <th scope="col" style={{ border: "1px solid #ccc", padding: 8 }}>種別</th>
-          <th scope="col" style={{ border: "1px solid #ccc", padding: 8 }}>時刻</th>
-          <th scope="col" style={{ border: "1px solid #ccc", padding: 8 }}>潮位(cm)</th>
-        </tr>
-      </thead>
-      <tbody>
-        {events.map((event, idx) => (
-          <tr key={`${event.type}-${event.time}-${idx}`}>
-            <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.type}</td>
-            <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.time}</td>
-            <td style={{ border: "1px solid #ccc", padding: 8 }}>{event.height}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      <p className="tide-station-caption">潮位観測点</p>
+      <h4>満潮・干潮</h4>
+      <div className="tide-event-grid">
+        {(["満潮", "干潮"] as const).map((type) => {
+          const items = events.filter(event => event.type === type);
+          return (
+            <section key={type} className={type === "満潮" ? "tide-event-high" : "tide-event-low"} aria-label={type}>
+              <h5>{type === "満潮" ? "▲ " : "▼ "}{type}</h5>
+              {items.length ? items.map((event, idx) => (
+                <div className="tide-event" key={`${event.time}-${idx}`}>
+                  <strong>{event.time}</strong><span>{event.height} cm</span>
+                </div>
+              )) : <p>記録なし</p>}
+            </section>
+          );
+        })}
+      </div>
 
     <h4>潮汐グラフ</h4>
     <ResponsiveContainer width="100%" height={300}>
-      <LineChart data={chartData}>
-        <CartesianGrid strokeDasharray="3 3" />
+      <AreaChart data={chartData} margin={{ top: 12, right: 14, left: 0, bottom: 0 }}>
+        <CartesianGrid vertical={false} stroke="#dce6ed" strokeDasharray="3 3" />
         <XAxis
           dataKey="x"
           type="number"
@@ -117,7 +115,7 @@ function ForecastDetails({ forecast, domain }: { forecast: FishingForecastRespon
         />
         <YAxis domain={domain ?? ["auto", "auto"]} width={40} allowDataOverflow={domain !== undefined} />
         <Tooltip labelFormatter={(hour) => `${String(hour).padStart(2, "0")}:00`} />
-        <Line name="潮位" type="monotone" dataKey="height" stroke="#8884d8" dot={false} legendType="line" />
+        <Area name="潮位" unit=" cm" type="monotone" dataKey="height" stroke="#186f9e" strokeWidth={2.5} fill="#e6f4f9" fillOpacity={0.8} dot={false} connectNulls={false} baseValue="dataMin" />
         {events.map((event, idx) => {
           const isHigh = event.type === "満潮";
           const label = `${event.type} ${event.time}：${event.height} cm`;
@@ -127,40 +125,35 @@ function ForecastDetails({ forecast, domain }: { forecast: FishingForecastRespon
                 <g aria-label={label} role="img">
                   <title>{label}</title>
                   {isHigh
-                    ? <rect x={cx - 4} y={cy - 4} width={8} height={8} fill="#c62828" />
-                    : <circle cx={cx} cy={cy} r={4} fill="#1565c0" />}
+                    ? <path d={`M ${cx} ${cy - 5} L ${cx - 5} ${cy + 4} L ${cx + 5} ${cy + 4} Z`} fill="#166b90" stroke="#fff" />
+                    : <path d={`M ${cx} ${cy + 5} L ${cx - 5} ${cy - 4} L ${cx + 5} ${cy - 4} Z`} fill="#a15620" stroke="#fff" />}
                 </g>
               )} />
           );
         })}
-      </LineChart>
+      </AreaChart>
     </ResponsiveContainer>
-    <p className="tide-chart-key">線：毎時潮位 ／ ■ 満潮 ／ ● 干潮</p>
+    <p className="tide-chart-key">線：毎時潮位 ／ ▲ 満潮 ／ ▼ 干潮（点）</p>
 
-    <h4>天気予報</h4>
-    {hasToday ? (
-      <div>
-        <h5>当日予報</h5>
-        <p>天気: {forecast.today.weather.text_ja || "不明"}</p>
-        <p>風向・風速: {forecast.today.wind_text || "不明"}</p>
-        <p>波: {forecast.today.wave_text || "不明"}</p>
-        <p>降水確率: {forecast.today.pop.map(p => `${p.time}: ${formatPrecipitation(p.value)}`).join(", ") || "不明"}</p>
+      <h4>天気予報</h4>
+      <div className="tide-weather-grid">
+        <div className="tide-weather-wide">
+          <span>{hasToday ? "当日予報" : currentDay ? "週間予報" : "天気予報"}</span>
+          <strong>{hasToday ? forecast.today.weather.text_ja || "不明" : currentDay ? currentDay.weather.text_ja || "不明" : "該当日の予報はありません"}</strong>
+        </div>
+        {hasToday && <>
+          <div><span>風向・風速</span>{forecast.today.wind_text || "不明"}</div>
+          <div><span>波</span>{forecast.today.wave_text || "不明"}</div>
+        </>}
+        <div className="tide-weather-wide tide-temperature">
+          <span>気温（予報）</span><strong>{temperature.value}</strong>
+          {temperature.point && <span>予報地点：{temperature.point}</span>}
+        </div>
       </div>
-    ) : currentDay ? (
-      <div>
-        <h5>週間予報</h5>
-        {currentDay && (
-          <>
-            <p>天気: {currentDay.weather.text_ja || "不明"}</p>
-            <p>降水確率: {formatPrecipitation(currentDay.pop)}</p>
-          </>
-        )}
-      </div>
-    ) : (
-      <p>該当日の予報はありません</p>
-    )}
-    <p>気温: {temperature.value}{temperature.point && <>（予報地点：{temperature.point}）</>}</p>
-    {temperature.point && <p className="tide-chart-key">出典：<a href="https://www.jma.go.jp/bosai/forecast/">気象庁の天気予報</a>（釣り場での実測値ではありません）</p>}
+      {hasToday ? <p className="tide-precipitation">降水確率：{forecast.today.pop.map(p => `${p.time}: ${formatPrecipitation(p.value)}`).join(" ／ ") || "不明"}</p>
+        : currentDay && <p className="tide-precipitation">降水確率：{formatPrecipitation(currentDay.pop)}</p>}
+      {forecast.meta.forecast_report_datetime && <p className="tide-chart-key">予報発表：{forecast.meta.forecast_report_datetime}</p>}
+      {temperature.point && <p className="tide-chart-key">出典：<a href="https://www.jma.go.jp/bosai/forecast/">気象庁の天気予報</a>（釣り場での実測値ではありません）</p>}
     </section>
   );
 }
@@ -208,7 +201,7 @@ export default function App() {
 
   return (
     <main className="tide-dashboard">
-      <h1>潮汐・天気ダッシュボード</h1>
+      <header className="tide-hero"><h1>潮汐・天気ダッシュボード</h1><p>地点と日付を選び、潮位と天気の予報を確認</p></header>
 
       <form
         onSubmit={(e) => {
@@ -217,6 +210,7 @@ export default function App() {
         }}
         className="tide-search"
       >
+        <h2 className="tide-search-title">検索条件</h2>
         <label className="tide-field">
           <span>地点1（必須）</span>
           <select
@@ -247,6 +241,7 @@ export default function App() {
           </select>
         </label>
 
+        <div className="tide-date-field">
         <label className="tide-field">
           <span>日付（日本時間）</span>
           <input
@@ -261,6 +256,7 @@ export default function App() {
         <div className="tide-days">
           <button type="button" disabled={loading} onClick={() => setDate(japanDate())}>今日</button>
           <button type="button" disabled={loading} onClick={() => setDate(japanDate(new Date(), 1))}>明日</button>
+        </div>
         </div>
         <button className="tide-submit" type="submit" disabled={!stations || !stationCode || !date || loading}>
           {loading ? "検索中..." : comparisonCode ? "2地点を比較" : "検索"}
@@ -290,7 +286,7 @@ export default function App() {
 
       {search && (
         <section aria-labelledby="tide-results-heading">
-          <h2 id="tide-results-heading">{search.stations.length === 2 ? "2地点の潮汐比較" : "検索結果"}：{search.date}</h2>
+          <h2 id="tide-results-heading" className="tide-results-heading">検索結果：{search.date}{search.stations.length === 2 && <span>2地点比較</span>}</h2>
           <p className="tide-cycle-result">検索日の潮回り（目安）：<strong>{tideCycleForDate(search.date) ?? "未対応"}</strong></p>
           {domain && <p className="tide-chart-key">グラフの時間軸・縦軸の目盛りをそろえています。潮位は各観測地点の基準による予測値です。</p>}
           {search.stations.length === 2 && (
@@ -303,8 +299,8 @@ export default function App() {
                     <strong>{name}</strong>
                     {result.data ? (
                       <>
-                        <p>満潮：{events.filter(e => e.type === "満潮").map(e => e.time).join("・") || "記録なし"}</p>
-                        <p>干潮：{events.filter(e => e.type === "干潮").map(e => e.time).join("・") || "記録なし"}</p>
+                        <p className="tide-summary-high">▲ 満潮：{events.filter(e => e.type === "満潮").map(e => `${e.time} ${e.height}cm`).join(" ／ ") || "記録なし"}</p>
+                        <p className="tide-summary-low">▼ 干潮：{events.filter(e => e.type === "干潮").map(e => `${e.time} ${e.height}cm`).join(" ／ ") || "記録なし"}</p>
                       </>
                     ) : <p>データなし</p>}
                   </div>
