@@ -49,3 +49,19 @@ test('shared scales include both hourly values and exact high/low events', () =>
   assert.equal(sharedTideDomain([t([null], [], [])]), undefined);
   assert.deepEqual(sharedTideDomain([t([0], [], [])]), [0, 20]);
 });
+
+test('spot search requires exact spot identity and uses spot_id, not station_code', async () => {
+  const requests=[];
+  const fake=async url=>{
+    requests.push(String(url));
+    const q=new URL(String(url),'https://fixture.invalid').searchParams;
+    return new Response(JSON.stringify({station:{station_code:'HM'},fishing_spot:{spot_id:q.get('spot_id')},date:q.get('date')}),{status:200});
+  };
+  const result=await loadTideResults('', '2027-01-08','spot:daikoku','spot:honmoku',fake);
+  assert.equal(requests.length,2);
+  assert.ok(requests.every(s=>s.includes('spot_id=')&&!s.includes('station_code=')));
+  assert.equal(result.stations[0].data.fishing_spot.spot_id,'daikoku');
+  assert.equal(result.stations[1].data.fishing_spot.spot_id,'honmoku');
+  const bad=await loadTideResults('', '2027-01-08','spot:daikoku','',async()=>new Response(JSON.stringify({station:{station_code:'HM'},fishing_spot:{spot_id:'honmoku'},date:'2027-01-08'})));
+  assert.equal(bad.stations[0].data,null);
+});

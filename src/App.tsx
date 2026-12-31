@@ -17,7 +17,9 @@ interface Station {
   forecast_area_code?: string | null;
 }
 
+type FishingSpot = { spot_id: string; name: string; reference_station_code: string; weather_reference_station_code: string };
 interface FishingForecastResponse {
+  fishing_spot?: { spot_id: string; name: string; waterbody: string; mapping_version: string };
   station: Station;
   date: string;
   temperature?: TemperatureForecast | null;
@@ -25,7 +27,7 @@ interface FishingForecastResponse {
     hourly_cm: (number | null)[];
     high: { time: string; height_cm: number }[];
     low: { time: string; height_cm: number }[];
-    meta: { source: string; year: number; dataVersion: string };
+    meta: { source: string; year: number; dataVersion: string; method?: string; reference_station?: { station_code: string; name: string }; datum?: { type: string; station_code: string; year: number; unit: string }; limitations?: string; source_url?: string; processing?: string };
   };
   today: {
     weather: {
@@ -52,6 +54,7 @@ interface FishingForecastResponse {
   meta: {
     forecast_source: string;
     forecast_report_datetime?: string;
+    weather_reference?: { office_code: string; area_code: string; area_name?: string; source_url: string; selected_daily_weather_area_code?: string | null };
     weekly_temp_area?: { name: string; code: string };
     used_area_code?: string | null;
     used_pop_area_code?: string | null;
@@ -81,9 +84,13 @@ export function ForecastDetails({ forecast, domain }: { forecast: FishingForecas
   const hasToday = hasDailyForecast(forecast.today);
   const temperature = describeTemperature(forecast.temperature, currentDay, forecast.meta.weekly_temp_area);
   return (
-    <section className="tide-result-card" aria-label={forecast.station.name}>
-      <h3>{forecast.station.name}（{forecast.station.station_code}）</h3>
-      <p className="tide-station-caption">潮位観測点</p>
+    <section className="tide-result-card" aria-label={forecast.fishing_spot?.name ?? forecast.station.name}>
+      <h3>{forecast.fishing_spot ? forecast.fishing_spot.name : `${forecast.station.name}（${forecast.station.station_code}）`}</h3>
+      {forecast.fishing_spot ? <>
+        <p className="tide-station-caption">潮汐参照点：{forecast.station.name}（{forecast.station.station_code}）</p>
+        <p className="tide-chart-key">釣り場の潮位ではなく参照点の予測値です。現地実測精度は未検証。 潮位表は潮流や現地の安全を示すものではありません。</p>
+        <p className="tide-chart-key">基準：参照点の潮位表基準面／cm・日本時間。出典：<a href={forecast.tide.meta.source_url}>気象庁潮位表</a>（JSON化・対応付け、補正なし）</p>
+      </> : <p className="tide-station-caption">潮位観測点</p>}
       <h4>満潮・干潮</h4>
       <div className="tide-event-grid">
         {(["満潮", "干潮"] as const).map((type) => {
@@ -136,6 +143,7 @@ export function ForecastDetails({ forecast, domain }: { forecast: FishingForecas
     <p className="tide-chart-key">線：毎時潮位 ／ ▲ 満潮 ／ ▼ 干潮（点）</p>
 
       <h4>天気予報</h4>
+      {forecast.fishing_spot && <p className="tide-chart-key">気象参照地域：{forecast.meta.weather_reference?.area_name ?? "地域予報"}（気象庁の広域予報。釣り場の実測値ではありません）</p>}
       <div className="tide-weather-grid">
         <div className="tide-weather-wide">
           <span>{hasToday ? "当日予報" : currentDay ? "週間予報" : "天気予報"}</span>
@@ -160,6 +168,7 @@ export function ForecastDetails({ forecast, domain }: { forecast: FishingForecas
 
 export default function App() {
   const [stations, setStations] = useState<Station[] | null>(null);
+  const [spots, setSpots] = useState<FishingSpot[]>([]);
   const [stationCode, setStationCode] = useState("");
   const [comparisonCode, setComparisonCode] = useState("");
   const [date, setDate] = useState(() => japanDate());
@@ -172,11 +181,20 @@ export default function App() {
     const controller = new AbortController();
     const fetchStations = async () => {
       try {
-        const res = await fetch(`${getApiBase()}/api/v1/stations`, { signal: controller.signal });
-        if (!res.ok) throw new Error();
-        const data: Station[] = await res.json();
+        const res = await fetch(`${getApiBase()}/api/v1/stations?include_spots=1`, { signal: controller.signal });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.stations) && data.stations.length && Array.isArray(data?.fishing_spots)) {
+            if (!controller.signal.aborted) { setStations(data.stations); setSpots(data.fishing_spots); }
+            return;
+          }
+        }
+        // Compatible with the existing gateway/API during staged rollout and rollback.
+        const legacy = await fetch(`${getApiBase()}/api/v1/stations`, { signal: controller.signal });
+        if (!legacy.ok) throw new Error();
+        const data: Station[] = await legacy.json();
         if (!Array.isArray(data) || data.length === 0) throw new Error();
-        if (!controller.signal.aborted) setStations(data);
+        if (!controller.signal.aborted) { setStations(data); setSpots([]); }
       } catch {
         if (!controller.signal.aborted) setStationError(true);
       }
@@ -196,6 +214,7 @@ export default function App() {
     }
   }
 
+  const choices = [...spots.map(s => ({code: `spot:${s.spot_id}`, name: s.name})), ...(stations ?? []).map(s => ({code: s.station_code, name: s.name}))];
   const validTides = search?.stations.flatMap(result => result.data ? [result.data.tide] : []) ?? [];
   const domain = validTides.length === 2 ? sharedTideDomain(validTides) : undefined;
 
@@ -222,12 +241,9 @@ export default function App() {
             required
             disabled={!stations || loading}
           >
-            <option value="">{stations ? "港を選んでください" : stationError ? "港を取得できませんでした" : "港を読み込み中…"}</option>
-            {stations?.map(s => (
-              <option key={s.station_code} value={s.station_code}>
-                {s.name}（{s.station_code}）
-              </option>
-            ))}
+            <option value="">{stations ? "釣り場・港を選んでください" : stationError ? "地点を取得できませんでした" : "地点を読み込み中…"}</option>
+            {spots.length > 0 && <optgroup label="釣り場（潮汐参照値）">{spots.map(s => <option key={s.spot_id} value={`spot:${s.spot_id}`}>{s.name}</option>)}</optgroup>}
+            <optgroup label="公式潮汐地点">{stations?.map(s => <option key={s.station_code} value={s.station_code}>{s.name}（{s.station_code}）</option>)}</optgroup>
           </select>
         </label>
 
@@ -235,9 +251,8 @@ export default function App() {
           <span>地点2（比較する場合）</span>
           <select value={comparisonCode} onChange={(e) => setComparisonCode(e.target.value)} disabled={!stations || loading}>
             <option value="">比較しない</option>
-            {stations?.filter(s => s.station_code !== stationCode).map(s => (
-              <option key={s.station_code} value={s.station_code}>{s.name}（{s.station_code}）</option>
-            ))}
+            {spots.length > 0 && <optgroup label="釣り場（潮汐参照値）">{spots.filter(s => `spot:${s.spot_id}` !== stationCode).map(s => <option key={s.spot_id} value={`spot:${s.spot_id}`}>{s.name}</option>)}</optgroup>}
+            <optgroup label="公式潮汐地点">{stations?.filter(s => s.station_code !== stationCode).map(s => <option key={s.station_code} value={s.station_code}>{s.name}（{s.station_code}）</option>)}</optgroup>
           </select>
         </label>
 
@@ -275,7 +290,7 @@ export default function App() {
 
       {stationError && (
         <div>
-          <p role="alert">港の一覧を取得できませんでした。</p>
+          <p role="alert">地点の一覧を取得できませんでした。</p>
           <button type="button" onClick={() => {
             setStationError(false);
             setStationLoadAttempt(attempt => attempt + 1);
@@ -288,11 +303,11 @@ export default function App() {
         <section aria-labelledby="tide-results-heading">
           <h2 id="tide-results-heading" className="tide-results-heading">検索結果：{search.date}{search.stations.length === 2 && <span>2地点比較</span>}</h2>
           <p className="tide-cycle-result">検索日の潮回り（目安）：<strong>{tideCycleForDate(search.date) ?? "未対応"}</strong></p>
-          {domain && <p className="tide-chart-key">グラフの時間軸・縦軸の目盛りをそろえています。潮位は各観測地点の基準による予測値です。</p>}
+          {domain && <p className="tide-chart-key">グラフの時間軸・縦軸の目盛りをそろえています。潮位は各参照点の潮位表基準面による予測値で、共通の標高ではありません。</p>}
           {search.stations.length === 2 && (
             <div className="tide-compare-summary" aria-label="満潮・干潮の見比べ">
               {search.stations.map(result => {
-                const name = stations?.find(s => s.station_code === result.code)?.name ?? result.code;
+                const name = choices.find(s => s.code === result.code)?.name ?? result.code;
                 const events = result.data ? tideEvents(result.data.tide) : [];
                 return (
                   <div key={result.code}>
@@ -313,7 +328,7 @@ export default function App() {
               <ForecastDetails key={result.code} forecast={result.data} domain={domain} />
             ) : (
               <section className="tide-result-card" key={result.code}>
-                <h3>{stations?.find(s => s.station_code === result.code)?.name ?? result.code}</h3>
+                <h3>{choices.find(s => s.code === result.code)?.name ?? result.code}</h3>
                 <p className="tide-error" role="alert">{result.error}</p>
               </section>
             ))}

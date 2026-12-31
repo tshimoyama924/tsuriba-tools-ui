@@ -14,7 +14,7 @@
 
 ## API
 
-- ベースURL: `https://api.tsuriba-guide.com`
+- 本番のベースURL: 保護付きCloudflare Worker（`VITE_API_BASE` に既存のWorker URLを設定）。Azureのカスタムドメインへブラウザから直接接続しない。
 - 使用エンドポイント:
   - `GET /api/v1/stations`
   - `GET /api/v1/fishing-forecast?station_code=...&date=...`
@@ -47,9 +47,9 @@
 ### 環境変数
 
 Cloudflare Pages のダッシュボードで `VITE_API_BASE` を設定:
-- 値: `https://api.tsuriba-guide.com` (またはカスタムドメイン)
+- 値: 既存のCloudflare Worker URL（公開情報のみ。関数キーは設定しない）
 
-設定しない場合、デフォルトで `https://api.tsuriba-guide.com` を使用。
+コードの既定fallbackは `https://api.tsuriba-guide.com` だが、現行Azureはキー認証のため本番では使わない。既存PagesのWorker URL設定を維持・確認してから公開する。
 
 ## 技術スタック
 
@@ -68,3 +68,6 @@ Node.js 24 を使い、`npm run build`、`npm run lint`、`node --test tests/*.t
 
 - 潮位は観測値ではなく予測値。年次データの投入はAzure側の運用で、フロントのデプロイでは追加されない。
 - WordPressの埋め込みを実機で確認し、次に記事から参照観測地点を選択済みで開く導線を検討する。
+
+## 第1段階・非公開候補
+新しい釣り場選択は stations?include_spots=1 と spot_id/date の明示モードを利用。旧観測地点と区別し、旧gatewayへの一覧フォールバックを維持する。表示は参照点・基準面・JST・出典・気象地域・現地精度未検証・潮流/安全非保証。公開ビルドは既存のWorkerを VITE_API_BASE に設定し、関数キーはブラウザへ渡さない。実行・公開は別承認。

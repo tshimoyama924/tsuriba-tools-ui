@@ -1,4 +1,4 @@
-type ForecastKey = { station: { station_code: string }; date: string };
+type ForecastKey = { station: { station_code: string }; date: string; fishing_spot?: { spot_id: string } };
 type Result<T> = { code: string; data: T; error: null } | { code: string; data: null; error: string };
 
 export async function loadTideResults<T extends ForecastKey>(
@@ -7,13 +7,14 @@ export async function loadTideResults<T extends ForecastKey>(
 ): Promise<{ date: string; stations: Result<T>[] }> {
   const codes = [...new Set([first, second].filter(Boolean))];
   const stations = await Promise.all(codes.map(async (code): Promise<Result<T>> => {
-    const params = new URLSearchParams({ station_code: code, date });
+    const spot = code.startsWith("spot:") ? code.slice(5) : null;
+    const params = new URLSearchParams(spot ? { spot_id: spot, date } : { station_code: code, date });
     try {
       const response = await fetcher(`${base}/api/v1/fishing-forecast?${params}`, { signal: AbortSignal.timeout(15000) });
       if (response.status === 404) return { code, data: null, error: "この地点・日付のデータが見つかりません。地点か日付を変えてください。" };
       if (!response.ok) throw new Error("Forecast unavailable");
       const data: T = await response.json();
-      if (data?.station?.station_code !== code || data.date !== date) throw new Error("Unexpected station or date");
+      if ((spot ? data?.fishing_spot?.spot_id !== spot : data?.station?.station_code !== code || !!data?.fishing_spot) || data?.date !== date) throw new Error("Unexpected station or date");
       return { code, data, error: null };
     } catch {
       return { code, data: null, error: "データを取得できませんでした。時間をおいて、もう一度検索してください。" };
