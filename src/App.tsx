@@ -6,6 +6,8 @@ import { loadTideResults, sharedTideDomain } from "./tide-comparison";
 import { tideEvents } from "./tide-events";
 import { describeTemperature, formatPrecipitation, hasDailyForecast } from "./weather-display";
 import type { TemperatureForecast } from "./weather-display";
+import { windRows, windUnavailableText } from "./wind-display";
+import type { WindForecast } from "./wind-display";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceDot } from "recharts";
 
 interface Station {
@@ -23,6 +25,7 @@ interface FishingForecastResponse {
   station: Station;
   date: string;
   temperature?: TemperatureForecast | null;
+  wind_forecast?: WindForecast;
   tide: {
     hourly_cm: (number | null)[];
     high: { time: string; height_cm: number }[];
@@ -67,7 +70,21 @@ function getApiBase(): string {
   return (env || "https://api.tsuriba-guide.com").replace(/\/+$/, "");
 }
 
-export function ForecastDetails({ forecast, domain }: { forecast: FishingForecastResponse; domain?: [number, number] }) {
+function WindDetails({forecast}: {forecast?: WindForecast}) {
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),60000);return ()=>clearInterval(timer);},[]);
+  const rows=forecast?windRows(forecast,now):[];
+  const expired=forecast?.valid_until&&Date.parse(forecast.valid_until)<=now;
+  return <section className="wind-forecast" aria-label="3時間ごとの風予報">
+    <h4>3時間ごとの風予報</h4>
+    {forecast?.area_name&&<p className="tide-chart-key">予報区域：{forecast.area_name}</p>}
+    {forecast?.issued_at&&<p className="tide-chart-key">発表：{forecast.issued_at.slice(0,10)} {forecast.issued_at.slice(11,16)}（日本時間）{forecast.info_type=== "訂正"?"・訂正":""}</p>}
+    {rows.length?<table><thead><tr><th scope="col">時間帯</th><th scope="col">風向</th><th scope="col">最大風速 (m/s)</th></tr></thead><tbody>{rows.map(row=><tr key={row.key}><td>{row.time}</td><td>{row.direction}</td><td>{row.speed}</td></tr>)}</tbody></table>:<p>{windUnavailableText(expired?"stale":forecast?.status)}</p>}
+    <p className="tide-chart-key">区域内の代表的な風向と最大風速の範囲です。現地の実測・瞬間風速・安全判断ではありません。出典：<a href="https://www.jma.go.jp/bosai/wdist/timeseries.html">気象庁 地域時系列予報</a>（転載）</p>
+  </section>;
+}
+
+export function ForecastDetails({ forecast, domain, windRequested = false }: { forecast: FishingForecastResponse; domain?: [number, number]; windRequested?: boolean }) {
   const chartData = Array.from({ length: 24 }, (_, h) => {
     const height = forecast.tide.hourly_cm[h];
     return {
@@ -162,6 +179,7 @@ export function ForecastDetails({ forecast, domain }: { forecast: FishingForecas
         : currentDay && <p className="tide-precipitation">降水確率：{formatPrecipitation(currentDay.pop)}</p>}
       {forecast.meta.forecast_report_datetime && <p className="tide-chart-key">予報発表：{forecast.meta.forecast_report_datetime}</p>}
       {temperature.point && <p className="tide-chart-key">出典：<a href="https://www.jma.go.jp/bosai/forecast/">気象庁の天気予報</a>（釣り場での実測値ではありません）</p>}
+      {windRequested && <WindDetails forecast={forecast.wind_forecast} />}
     </section>
   );
 }
@@ -176,6 +194,9 @@ export default function App() {
   const [stationLoadAttempt, setStationLoadAttempt] = useState(0);
   const [search, setSearch] = useState<Awaited<ReturnType<typeof loadTideResults<FishingForecastResponse>>> | null>(null);
   const [loading, setLoading] = useState(false);
+  const [includeWind,setIncludeWind] = useState(false);
+  const [searchWind,setSearchWind] = useState(false);
+  const canWind = date === japanDate() || date === japanDate(new Date(),1);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -208,7 +229,9 @@ export default function App() {
     setLoading(true);
     setSearch(null);
     try {
-      setSearch(await loadTideResults<FishingForecastResponse>(getApiBase(), date, stationCode, comparisonCode));
+      const wind = includeWind && canWind;
+      setSearchWind(wind);
+      setSearch(await loadTideResults<FishingForecastResponse>(getApiBase(), date, stationCode, comparisonCode, fetch, wind));
     } finally {
       setLoading(false);
     }
@@ -276,6 +299,7 @@ export default function App() {
         <button className="tide-submit" type="submit" disabled={!stations || !stationCode || !date || loading}>
           {loading ? "検索中..." : comparisonCode ? "2地点を比較" : "検索"}
         </button>
+        <label className="wind-option"><input type="checkbox" checked={includeWind && canWind} disabled={loading || !canWind} onChange={e=>setIncludeWind(e.target.checked)} /> 3時間ごとの風予報（当日・翌日）</label>
       </form>
       <div className="tide-cycle-info">
         <p className="tide-cycle-selected" aria-live="polite">
@@ -325,7 +349,7 @@ export default function App() {
           )}
           <div className={search.stations.length === 2 ? "tide-results tide-results-compare" : "tide-results"}>
             {search.stations.map(result => result.data ? (
-              <ForecastDetails key={result.code} forecast={result.data} domain={domain} />
+              <ForecastDetails key={result.code} forecast={result.data} domain={domain} windRequested={searchWind} />
             ) : (
               <section className="tide-result-card" key={result.code}>
                 <h3>{choices.find(s => s.code === result.code)?.name ?? result.code}</h3>

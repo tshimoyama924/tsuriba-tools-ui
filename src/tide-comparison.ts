@@ -3,14 +3,21 @@ type Result<T> = { code: string; data: T; error: null } | { code: string; data: 
 
 export async function loadTideResults<T extends ForecastKey>(
   base: string, date: string, first: string, second: string,
-  fetcher: typeof fetch = fetch,
+  fetcher: typeof fetch = fetch, includeWind = false,
 ): Promise<{ date: string; stations: Result<T>[] }> {
   const codes = [...new Set([first, second].filter(Boolean))];
   const stations = await Promise.all(codes.map(async (code): Promise<Result<T>> => {
     const spot = code.startsWith("spot:") ? code.slice(5) : null;
     const params = new URLSearchParams(spot ? { spot_id: spot, date } : { station_code: code, date });
     try {
-      const response = await fetcher(`${base}/api/v1/fishing-forecast?${params}`, { signal: AbortSignal.timeout(15000) });
+      const signal = AbortSignal.timeout(15000);
+      if (includeWind) params.set("include_wind", "1");
+      let response = await fetcher(`${base}/api/v1/fishing-forecast?${params}`, { signal });
+      // Rollback compatibility: only retry legacy query when old gateway rejected the new parameter.
+      if (includeWind && response.status === 400) {
+        params.delete("include_wind");
+        response = await fetcher(`${base}/api/v1/fishing-forecast?${params}`, { signal });
+      }
       if (response.status === 404) return { code, data: null, error: "この地点・日付のデータが見つかりません。地点か日付を変えてください。" };
       if (!response.ok) throw new Error("Forecast unavailable");
       const data: T = await response.json();

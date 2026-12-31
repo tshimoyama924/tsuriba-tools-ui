@@ -217,3 +217,10 @@
   .tide-event strong { font-size: 1.06rem; }
   .tide-search { gap: .55rem; }
 }
+
+.wind-option {grid-column:1/-1;display:flex;gap:.4rem;align-items:center; font-size:.85rem; color:#244f67;}
+.wind-forecast table {width:100%; border-collapse:collapse; font-size:.84rem; table-layout:fixed;}
+.wind-forecast th,.wind-forecast td {padding:.35rem .2rem; border-bottom:1px solid #dce6ed; text-align:center; overflow-wrap:anywhere;}
+.wind-forecast th {background:#f1f6f8;color:#244f67;}
+.wind-forecast th:nth-child(1) {width:37%;}
+.wind-forecast th:nth-child(2) {width:25%;}
